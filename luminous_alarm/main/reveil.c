@@ -26,6 +26,7 @@
 #include <driver/ledc.h>
 #include <freertos/semphr.h>
 #include <stdbool.h>
+#include "lib/ble/bleprph.h"
 
 // Tag for LOG message
 static const char *TAG = "REVEIL";
@@ -389,19 +390,18 @@ void app_main(void) {
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
 
     //Connected to Wireless AP
-    status = wifi_init_sta();
-    if (WIFI_CONNECTED_BIT != status){
-    	ESP_LOGI(TAG, "Failed to associate Wifi");
-    	return;
-    }else{
-        //configuration server http
-        httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-        httpd_handle_t server;
 
-        if (httpd_start(&server, &config)==ESP_OK){
-            httpd_register_uri_handler(server, &root);
-        }
-    }
+    ESP_ERROR_CHECK(wifi_init_sta());
+        // //configuration server http
+        // httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+        // httpd_handle_t server;
+        //
+        // if (httpd_start(&server, &config)==ESP_OK){
+        //     httpd_register_uri_handler(server, &root);
+        // }
+
+    // 3. Initialize BLE
+    ESP_ERROR_CHECK(bleprph_init());
 
 
 

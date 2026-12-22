@@ -4,6 +4,7 @@
 #include "i2c-lcd.h"
 #include "wifi.h"
 #include "btn_push.h"
+#include "http_server.h"
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -18,7 +19,6 @@
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
 #include "lwip/dns.h"
-#include "esp_http_server.h"
 #include "time.h"
 #include "lwip/apps/sntp.h"
 #include <freertos/semphr.h>
@@ -26,7 +26,9 @@
 #include <driver/ledc.h>
 #include <freertos/semphr.h>
 #include <stdbool.h>
-#include "lib/ble/bleprph.h"
+#include "bleprph.h"
+
+
 
 // Tag for LOG message
 static const char *TAG = "REVEIL";
@@ -169,21 +171,6 @@ void display_time_on_monitor_task(void *pvParameters) {
     }
 }
 
-////////////////////////////////////////////////////////////////
-//HTTP code pour page internet
-static esp_err_t on_url_hit(httpd_req_t *req){
-    char* resp_str = "ESP32 de Lucas, pour de grand projet";
-    httpd_resp_send(req, resp_str, strlen(resp_str));
-    return ESP_OK;
-}
-
-
-static const httpd_uri_t root = {
-    .uri = "/",
-    .method = HTTP_GET,
-    .handler = on_url_hit,
-    .user_ctx = NULL
-};
 ////////////////////////////////////////////////////////
 //LCD init (autre partie dans affichage pour time)
 static esp_err_t i2c_master_init(void)
@@ -392,13 +379,6 @@ void app_main(void) {
     //Connected to Wireless AP
 
     ESP_ERROR_CHECK(wifi_init_sta());
-        // //configuration server http
-        // httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-        // httpd_handle_t server;
-        //
-        // if (httpd_start(&server, &config)==ESP_OK){
-        //     httpd_register_uri_handler(server, &root);
-        // }
 
     // 3. Initialize BLE
     ESP_ERROR_CHECK(bleprph_init());

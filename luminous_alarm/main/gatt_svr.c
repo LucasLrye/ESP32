@@ -15,9 +15,11 @@
 #include "host/ble_hs.h"
 #include "host/ble_gatt.h"
 #include "os/os_mbuf.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
 
 #include "wifi.h"
-#include "gatt_server.h"
+#include "gatt_svr.h"
 
 static const char *TAG = "GATT_WIFI";
 

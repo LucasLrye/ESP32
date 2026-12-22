@@ -1,6 +1,6 @@
 #include "wifi.h"
 #include "http_server.h"
-#include "gatt_server.h"
+#include "gatt_svr.h"
 
 static const char *TAG_WIFI = "WIFI";
 

@@ -30,6 +30,8 @@
 #include "services/gap/ble_svc_gap.h"
 #include "bleprph.h"
 
+static const char *TAG = "bleprph";
+
 #if CONFIG_EXAMPLE_EXTENDED_ADV
 static uint8_t ext_adv_pattern_1[] = {
     0x02, BLE_HS_ADV_TYPE_FLAGS, 0x06,
@@ -656,7 +658,7 @@ esp_err_t bleprph_init(void)
     ret = nimble_port_init();
     if (ret != ESP_OK) {
         ESP_LOGE(tag, "Failed to init nimble %d ", ret);
-        return;
+        return ESP_FAIL;
     }
     /* Initialize the NimBLE host configuration. */
     ble_hs_cfg.reset_cb = bleprph_on_reset;
@@ -664,7 +666,7 @@ esp_err_t bleprph_init(void)
     ble_hs_cfg.gatts_register_cb = gatt_svr_register_cb;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
 
-    ble_hs_cfg.sm_io_cap = CONFIG_EXAMPLE_IO_TYPE;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
 #ifdef CONFIG_EXAMPLE_BONDING
     ble_hs_cfg.sm_bonding = 1;
     /* Enable the appropriate bit masks to make sure the keys
@@ -726,7 +728,7 @@ esp_err_t bleprph_init(void)
     nimble_port_freertos_init(bleprph_host_task);
 
     /* Initialize command line interface to accept input from user */
-    int rc = gatt_svr_init();
+    rc = gatt_svr_init();
     if (rc != 0) {
         ESP_LOGE(TAG, "GATT initialization failed: %d", rc);
         return ESP_FAIL;

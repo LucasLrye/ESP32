@@ -5,7 +5,6 @@
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
 #include "time.h"
-#include "lwip/apps/sntp.h"
 #include <freertos/semphr.h>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -43,42 +42,10 @@ bool first_epoch = true;
 
 
 
-#define TCP_SUCESS        1 << 0
-#define TCP_FAILURE       1 << 1
-#define NTP_SERVER        "pool.ntp.org"
-#define GMT_OFFSET_SEC    3600
-//#define DAYLIGHT_OFFSET_SEC 3600
+#define TCP_SUCESS     1 << 0
+#define TCP_FAILURE    1 << 1
 
 
-////////////////////////////////////////////////////////
-//Récupère l'heure
-void obtain_time(void)
-{
-   // Configurer le fuseau horaire pour la France (Paris)
-   setenv("TZ", "CET-1CEST,M3.5.0/2,M10.5.0/3", 1);
-
-   sntp_setoperatingmode(SNTP_OPMODE_POLL);
-   sntp_setservername(0, NTP_SERVER);
-   sntp_init();
-   // wait for time to be set
-   struct tm timeinfo;
-   time_t    now         = 0;
-   int       retry       = 0;
-   const int retry_count = 10;
-   while (retry < retry_count)
-   {
-      time(&now);
-      localtime_r(&now, &timeinfo);
-      if (timeinfo.tm_year >= (2023 - 1900))
-      {
-         break;     // Sortir de la boucle si l'heure est correcte
-      }
-      ESP_LOGI(TAG, "Waiting for system time to be set... (%d/%d)", retry, retry_count);
-      vTaskDelay(2000 / portTICK_PERIOD_MS);
-      retry++;
-   }
-   ESP_LOGI(TAG, "System time is set");
-}
 
 /// LCD Part
 int display_time_on_monitor(void)
@@ -95,7 +62,6 @@ int display_time_on_monitor(void)
    time(&now);
    localtime_r(&now, &timeinfo);
    int seconde_time = timeinfo.tm_sec;
-   ESP_LOGI(TAG, "First epoch ?? %i", first_epoch);
    if (seconde_time != 0 && !first_epoch)
    {
       ESP_LOGI(TAG, "Waiting delay %i", first_epoch);
@@ -103,6 +69,7 @@ int display_time_on_monitor(void)
    }
    else if (first_epoch)
    {
+      ESP_LOGI(TAG, "Init LCD first epoch %i", first_epoch);
       lcd_init();
    }
    else
@@ -135,15 +102,6 @@ int display_time_on_monitor(void)
    ESP_LOGI(TAG, "Date: %s", date_buffer);
    ESP_LOGI(TAG, "Time: %s", time_buffer);
    return(0);
-}
-
-void obtain_time_task(void *pvParameters)
-{
-   while (1)
-   {
-      obtain_time();
-      vTaskDelay(86400000 / portTICK_PERIOD_MS);    // Attendre 24 heure = 3600 minutes avant la prochaine synchronisation
-   }
 }
 
 void display_time_on_monitor_task(void *pvParameters)
@@ -425,10 +383,6 @@ void app_main(void)
 
 
    alarmset_Mutex = xSemaphoreCreateMutex();
-
-   // Créer la tâche pour l'obtention du temps
-   xTaskCreate(obtain_time_task, "ObtainTimeTask", 4096, NULL, 1, NULL);
-
 
    // Delay of 5s for test because i got first epoch and nothing is displaying might be too fast
    vTaskDelay(5000 / portTICK_PERIOD_MS);

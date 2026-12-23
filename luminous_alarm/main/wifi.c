@@ -17,6 +17,7 @@
 #include "wifi.h"
 #include "http_server.h"
 #include "gatt_svr.h"
+#include "obtain_time.h"
 
 static const char *TAG_WIFI = "WIFI";
 
@@ -203,7 +204,14 @@ void event_handler(void *arg,
          WIFI_CONNECTED_BIT
          );
 
+      // Start time synchronization
+      if (!sntp_is_init())
+      {
+         time_sync_init();
+      }
+
       http_server_start();
+
       if (s_rollback_in_progress)
       {
          ESP_LOGW(TAG_WIFI,

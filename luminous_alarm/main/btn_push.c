@@ -8,6 +8,8 @@ static const char *TAG_BTN = "BTN_PUSH";
 extern bool alarm_set;
 extern SemaphoreHandle_t alarmset_Mutex;
 extern bool lcd_off;
+
+// alarm hours
 extern int *hours;
 extern int *minutes;
 

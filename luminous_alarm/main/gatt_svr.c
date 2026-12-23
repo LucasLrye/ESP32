@@ -9,10 +9,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 
-#include "nimble/ble.h"
 #include "nimble/nimble_port.h"
 
-#include "host/ble_hs.h"
 #include "host/ble_gatt.h"
 #include "os/os_mbuf.h"
 #include "services/gap/ble_svc_gap.h"

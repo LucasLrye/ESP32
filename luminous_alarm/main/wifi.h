@@ -1,17 +1,10 @@
 #pragma once
 
-#include <stdio.h>
-#include <string.h>
 #include <stdint.h>
 
-#include "esp_log.h"
-#include "esp_system.h"
 #include "esp_wifi.h"
-#include "esp_event.h"
 #include "esp_err.h"
-#include "esp_http_server.h"
 
-#include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 
 /* The event group allows multiple bits for each event, but we only care about two events:

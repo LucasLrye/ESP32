@@ -1,24 +1,9 @@
-#include <stdio.h>
 #include "esp_log.h"
 #include "driver/i2c.h"
-#include "i2c-lcd.h"
-#include "wifi.h"
-#include "btn_push.h"
-#include "http_server.h"
 
-#include <string.h>
-#include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
-#include "esp_system.h"
-#include "esp_wifi.h"
-#include "esp_event.h"
 #include "nvs_flash.h"
-#include "lwip/err.h"
-#include "lwip/sys.h"
-#include "lwip/sockets.h"
-#include "lwip/netdb.h"
-#include "lwip/dns.h"
 #include "time.h"
 #include "lwip/apps/sntp.h"
 #include <freertos/semphr.h>
@@ -26,7 +11,11 @@
 #include <driver/ledc.h>
 #include <freertos/semphr.h>
 #include <stdbool.h>
+
 #include "bleprph.h"
+#include "i2c-lcd.h"
+#include "wifi.h"
+#include "btn_push.h"
 
 
 

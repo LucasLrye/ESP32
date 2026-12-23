@@ -1,3 +1,19 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "freertos/event_groups.h"
+
+#include "esp_log.h"
+#include "esp_err.h"
+#include "esp_event.h"
+#include "esp_wifi.h"
+#include "esp_netif.h"
+
 #include "wifi.h"
 #include "http_server.h"
 #include "gatt_svr.h"
@@ -7,10 +23,20 @@ static const char *TAG_WIFI = "WIFI";
 static EventGroupHandle_t s_wifi_event_group;
 static QueueHandle_t      s_wifi_queue;
 
-static int           s_retry_num            = 0;
-static volatile bool s_applying_credentials = false;
+static int           s_retry_num               = 0;
+static volatile bool s_applying_credentials    = false;
+static TaskHandle_t  s_wifi_config_task_handle = NULL;
+
+static portMUX_TYPE s_wifi_lock =
+   portMUX_INITIALIZER_UNLOCKED;
 
 static char wifi_status[32] = "DISCONNECTED";
+
+static esp_netif_t *s_sta_netif = NULL;
+
+static wifi_config_t s_previous_config;
+static bool          s_previous_config_valid = false;
+static bool          s_rollback_in_progress  = false;
 
 typedef struct
 {
@@ -56,13 +82,38 @@ void event_handler(void *arg,
          WIFI_CONNECTED_BIT
          );
 
-      gatt_wifi_notify("DISCONNECTED");
+      /*
+       * Was this disconnect requested by our configuration task?
+       */
+      bool intentional_disconnect;
 
-      if (s_applying_credentials)
+      portENTER_CRITICAL(&s_wifi_lock);
+
+      intentional_disconnect = s_applying_credentials;
+
+      if (intentional_disconnect)
       {
+         s_applying_credentials = false;
+      }
+
+      portEXIT_CRITICAL(&s_wifi_lock);
+
+      if (intentional_disconnect)
+      {
+         ESP_LOGI(TAG_WIFI,
+                  "Intentional disconnect: ready to apply new credentials");
+
+         /*
+          * Wake up wifi_config_task.
+          */
+         xTaskNotifyGive(s_wifi_config_task_handle);
+
          return;
       }
 
+      /*
+       * Normal unexpected disconnection.
+       */
       if (s_retry_num < EXAMPLE_ESP_MAXIMUM_RETRY)
       {
          s_retry_num++;
@@ -76,15 +127,53 @@ void event_handler(void *arg,
       }
       else
       {
-         strcpy(wifi_status, "FAILED");
-         gatt_wifi_notify("FAILED");
+         if (s_previous_config_valid && !s_rollback_in_progress)
+         {
+            ESP_LOGW(TAG_WIFI,
+                     "New WiFi credentials failed. Restoring previous configuration.");
 
-         xEventGroupSetBits(
-            s_wifi_event_group,
-            WIFI_FAIL_BIT
-            );
+            s_rollback_in_progress = true;
 
-         ESP_LOGW(TAG_WIFI, "WiFi connection failed");
+            esp_err_t err = esp_wifi_set_config(
+               WIFI_IF_STA,
+               &s_previous_config
+               );
+
+            if (err == ESP_OK)
+            {
+               s_retry_num = 0;
+
+               strcpy(wifi_status, "ROLLBACK");
+               gatt_wifi_notify("ROLLBACK");
+
+               esp_wifi_connect();
+            }
+            else
+            {
+               ESP_LOGE(TAG_WIFI,
+                        "Unable to restore previous configuration: %s",
+                        esp_err_to_name(err));
+
+               strcpy(wifi_status, "FAILED");
+               gatt_wifi_notify("FAILED");
+            }
+         }
+         else
+         {
+            // Rollback also failed.
+            strcpy(wifi_status, "FAILED");
+            gatt_wifi_notify("FAILED");
+
+            xEventGroupSetBits(
+               s_wifi_event_group,
+               WIFI_FAIL_BIT
+               );
+
+            ESP_LOGW(TAG_WIFI, "WiFi connection failed");
+
+            s_rollback_in_progress  = false;
+            s_previous_config_valid = false;
+         }
       }
    }
    else if (event_base == IP_EVENT &&
@@ -115,6 +204,21 @@ void event_handler(void *arg,
          );
 
       http_server_start();
+      if (s_rollback_in_progress)
+      {
+         ESP_LOGW(TAG_WIFI,
+                  "Previous WiFi connection restored successfully");
+         gatt_wifi_notify("CONNECTED (last credentials)");
+
+         s_rollback_in_progress = false;
+      }
+      else
+      {
+         ESP_LOGI(TAG_WIFI,
+                  "WiFi connected with current credentials");
+
+         s_previous_config_valid = false;
+      }
    }
 }
 
@@ -125,72 +229,156 @@ static void wifi_config_task(void *arg)
 
    while (1)
    {
+      /*
+       * Wait until BLE submits new credentials.
+       */
       if (xQueueReceive(
              s_wifi_queue,
              &credentials,
-             portMAX_DELAY) == pdTRUE)
+             portMAX_DELAY) != pdTRUE)
       {
-         ESP_LOGI(TAG_WIFI, "Updating WiFi credentials");
+         continue;
+      }
 
-         s_applying_credentials = true;
+      ESP_LOGI(TAG_WIFI, "Updating WiFi credentials");
 
-         strcpy(wifi_status, "CONNECTING");
-         gatt_wifi_notify("CONNECTING");
+      strcpy(wifi_status, "CONNECTING");
+      gatt_wifi_notify("CONNECTING");
 
-         s_retry_num = 0;
+      s_retry_num = 0;
 
-         xEventGroupClearBits(
-            s_wifi_event_group,
-            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT
-            );
+      xEventGroupClearBits(
+         s_wifi_event_group,
+         WIFI_CONNECTED_BIT | WIFI_FAIL_BIT
+         );
 
-         // Disconnect from the previous network.
-         esp_wifi_disconnect();
+      /*
+       * Mark the disconnect as intentional BEFORE
+       * calling esp_wifi_disconnect().
+       */
+      portENTER_CRITICAL(&s_wifi_lock);
+      s_applying_credentials = true;
+      portEXIT_CRITICAL(&s_wifi_lock);
 
-         wifi_config_t config = { 0 };
+      memset(&s_previous_config, 0, sizeof(s_previous_config));
 
-         strlcpy(
-            (char *)config.sta.ssid,
-            credentials.ssid,
-            sizeof(config.sta.ssid)
-            );
+      if (esp_wifi_get_config(WIFI_IF_STA, &s_previous_config) == ESP_OK &&
+          strlen((char *)s_previous_config.sta.ssid) > 0)
+      {
+         s_previous_config_valid = true;
+         ESP_LOGI(TAG_WIFI, "Previous WiFi configuration saved");
+      }
+      else
+      {
+         s_previous_config_valid = false;
+      }
 
-         strlcpy(
-            (char *)config.sta.password,
-            credentials.password,
-            sizeof(config.sta.password)
-            );
+      esp_err_t err = esp_wifi_disconnect();
 
-         config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+      if (err == ESP_OK)
+      {
+         /*
+          * Wait until WIFI_EVENT_STA_DISCONNECTED.
+          *
+          * The event handler wakes us with xTaskNotifyGive().
+          * Task notifications are retained, so this also
+          * works if the event arrives before we start waiting.
+          */
+         ESP_LOGI(TAG_WIFI, "Waiting for WiFi disconnect");
 
-         config.sta.pmf_cfg.capable  = true;
-         config.sta.pmf_cfg.required = false;
-
-         esp_err_t err = esp_wifi_set_config(
-            WIFI_IF_STA,
-            &config
-            );
-
-         if (err == ESP_OK)
+         if (ulTaskNotifyTake(
+                pdTRUE,
+                pdMS_TO_TICKS(5000)) == 0)
          {
-            err = esp_wifi_connect();
-         }
+            ESP_LOGE(TAG_WIFI, "Disconnect event timeout");
 
-         s_applying_credentials = false;
-
-         if (err != ESP_OK)
-         {
-            ESP_LOGE(
-               TAG_WIFI,
-               "Unable to apply credentials: %s",
-               esp_err_to_name(err)
-               );
+            portENTER_CRITICAL(&s_wifi_lock);
+            s_applying_credentials = false;
+            portEXIT_CRITICAL(&s_wifi_lock);
 
             strcpy(wifi_status, "FAILED");
+            gatt_wifi_notify("FAILED");
+
+            memset(&credentials, 0, sizeof(credentials));
+            continue;
          }
+      }
+      else if (err == ESP_ERR_WIFI_NOT_CONNECT)
+      {
+         /*
+          * Already disconnected: no disconnect event
+          * is expected, so we can proceed immediately.
+          */
+         ESP_LOGI(TAG_WIFI, "Already disconnected");
+
+         portENTER_CRITICAL(&s_wifi_lock);
+         s_applying_credentials = false;
+         portEXIT_CRITICAL(&s_wifi_lock);
+      }
+      else
+      {
+         ESP_LOGE(TAG_WIFI,
+                  "Disconnect failed: %s",
+                  esp_err_to_name(err));
+
+         portENTER_CRITICAL(&s_wifi_lock);
+         s_applying_credentials = false;
+         portEXIT_CRITICAL(&s_wifi_lock);
+
+         strcpy(wifi_status, "FAILED");
+         gatt_wifi_notify("FAILED");
 
          memset(&credentials, 0, sizeof(credentials));
+         continue;
       }
+
+      /*
+       * Now the previous connection is disconnected.
+       * Apply the new configuration.
+       */
+      wifi_config_t config = { 0 };
+
+      strlcpy(
+         (char *)config.sta.ssid,
+         credentials.ssid,
+         sizeof(config.sta.ssid)
+         );
+
+      strlcpy(
+         (char *)config.sta.password,
+         credentials.password,
+         sizeof(config.sta.password)
+         );
+
+      /*
+       * WIFI_AUTH_OPEN is the minimum security threshold.
+       * This also permits WPA/WPA2 networks.
+       */
+      config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+
+      config.sta.pmf_cfg.capable  = true;
+      config.sta.pmf_cfg.required = false;
+
+      err = esp_wifi_set_config(WIFI_IF_STA, &config);
+
+      if (err == ESP_OK)
+      {
+         ESP_LOGI(TAG_WIFI, "New WiFi configuration applied");
+
+         err = esp_wifi_connect();
+      }
+
+      if (err != ESP_OK)
+      {
+         ESP_LOGE(TAG_WIFI,
+                  "Unable to start connection: %s",
+                  esp_err_to_name(err));
+
+         strcpy(wifi_status, "FAILED");
+         gatt_wifi_notify("FAILED");
+      }
+
+      memset(&credentials, 0, sizeof(credentials));
    }
 }
 
@@ -220,7 +408,12 @@ esp_err_t wifi_init_sta(void)
 
    ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-   esp_netif_create_default_wifi_sta();
+   s_sta_netif = esp_netif_create_default_wifi_sta();
+
+   if (s_sta_netif == NULL)
+   {
+      return(ESP_FAIL);
+   }
 
    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
 
@@ -251,15 +444,20 @@ esp_err_t wifi_init_sta(void)
    ESP_ERROR_CHECK(
       esp_wifi_set_storage(WIFI_STORAGE_FLASH)
       );
-
-   xTaskCreate(
+   BaseType_t task_result = xTaskCreate(
       wifi_config_task,
       "wifi_config_task",
       4096,
       NULL,
       5,
-      NULL
+      &s_wifi_config_task_handle
       );
+
+   if (task_result != pdPASS)
+   {
+      return(ESP_ERR_NO_MEM);
+   }
+
 
    ESP_ERROR_CHECK(esp_wifi_start());
 
@@ -305,4 +503,34 @@ esp_err_t wifi_manager_set_credentials(
 const char *wifi_manager_get_status(void)
 {
    return(wifi_status);
+}
+
+/* Called from BLE GATT server */
+esp_err_t wifi_manager_get_ip(char *buffer, size_t buffer_size)
+{
+   if (buffer == NULL || buffer_size == 0)
+   {
+      return(ESP_ERR_INVALID_ARG);
+   }
+
+   if (s_sta_netif == NULL)
+   {
+      return(ESP_ERR_INVALID_STATE);
+   }
+
+   esp_netif_ip_info_t ip_info = { 0 };
+
+   esp_err_t err = esp_netif_get_ip_info(s_sta_netif, &ip_info);
+
+   if (err != ESP_OK || ip_info.ip.addr == 0)
+   {
+      snprintf(buffer, buffer_size, "DISCONNECTED");
+      return(ESP_ERR_INVALID_STATE);
+   }
+
+   snprintf(buffer, buffer_size,
+            "http://" IPSTR ":80/",
+            IP2STR(&ip_info.ip));
+
+   return(ESP_OK);
 }

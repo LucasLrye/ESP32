@@ -74,6 +74,15 @@ static const ble_uuid128_t wifi_status_uuid =
       0x12, 0x2f, 0x46, 0x63
       );
 
+// HTTP information
+static const ble_uuid128_t gatt_chr_http_info_uuid =
+   BLE_UUID128_INIT(
+      0x64, 0x46, 0x2f, 0x12,
+      0x95, 0x43, 0x99, 0x99,
+      0x12, 0xc8, 0x58, 0xb4,
+      0x59, 0xa2, 0x71, 0x2d
+      );
+
 /* --------------------------------------------------------------------------
  * Characteristic handles
  * -------------------------------------------------------------------------- */
@@ -82,6 +91,7 @@ static uint16_t wifi_ssid_handle;
 static uint16_t wifi_password_handle;
 static uint16_t wifi_apply_handle;
 static uint16_t wifi_status_handle;
+static uint16_t http_info_handle;
 
 /* --------------------------------------------------------------------------
  * Credential staging
@@ -221,6 +231,11 @@ static int gatt_svc_access(
    (void)conn_handle;
    (void)arg;
 
+   ESP_LOGI("GATT_WIFI",
+            "GATT access: op=%d, attr_handle=%d",
+            ctxt->op,
+            attr_handle);
+
    switch (ctxt->op)
    {
    /* ----------------------------------------------------------------------
@@ -235,6 +250,36 @@ static int gatt_svc_access(
             ctxt->om,
             wifi_status,
             strlen(wifi_status)
+            );
+
+         return((rc == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES);
+      }
+
+      /* ----------------------------------------------------------------------
+       * HTTP information
+       * ---------------------------------------------------------------------- */
+      if (ble_uuid_cmp(ctxt->chr->uuid,
+                       &gatt_chr_http_info_uuid.u) == 0)
+      {
+         char http_info[64] = { 0 };
+
+         esp_err_t err = wifi_manager_get_ip(
+            http_info,
+            sizeof(http_info)
+            );
+
+         if (err != ESP_OK)
+         {
+            snprintf(http_info, sizeof(http_info),
+                     "DISCONNECTED");
+         }
+
+         ESP_LOGI(TAG, "HTTP_INFO read: %s", http_info);
+
+         rc = os_mbuf_append(
+            ctxt->om,
+            http_info,
+            strlen(http_info)
             );
 
          return((rc == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES);
@@ -430,6 +475,13 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] =
             .flags     = BLE_GATT_CHR_F_READ |
                          BLE_GATT_CHR_F_NOTIFY,
             .val_handle = &wifi_status_handle,
+         },
+         /* HTTP info */
+         {
+            .uuid       = &gatt_chr_http_info_uuid.u,
+            .access_cb  = gatt_svc_access,
+            .flags      = BLE_GATT_CHR_F_READ,
+            .val_handle = &http_info_handle,
          },
 
          {

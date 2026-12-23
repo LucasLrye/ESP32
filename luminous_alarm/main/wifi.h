@@ -33,6 +33,9 @@ esp_err_t wifi_manager_set_credentials(
 /* Get current connection status */
 const char *wifi_manager_get_status(void);
 
+
+esp_err_t wifi_manager_get_ip(char *buffer, size_t buffer_size);
+
 void event_handler(
    void *arg,
    esp_event_base_t event_base,

@@ -23,11 +23,11 @@
 
 // Broches du bouton poussoir et de la LED
 // Color Green -> modify alarm clock -> h, m, show now()
-#define BOUTON_PIN_1 GPIO_NUM_2
+#define BOUTON_PIN_1    GPIO_NUM_2
 // Color Blue -> To reset the LCD because backlight doesn't work, so we are using a interruptor
-#define BOUTON_PIN_2 GPIO_NUM_4
+#define BOUTON_PIN_2    GPIO_NUM_4
 // Color White -> activated/deactivated alarm clock
-#define BOUTON_PIN_3 GPIO_NUM_5
+#define BOUTON_PIN_3    GPIO_NUM_5
 
 
 // Function to handle what is happening when pressing a button

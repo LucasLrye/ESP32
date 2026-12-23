@@ -17,11 +17,32 @@ sudo pacman -S --needed gcc git make flex bison gperf python cmake ninja ccache 
 
 Check documentation at : https://developer.espressif.com/tags/esp-idf/
 
+```bash
+# 1. Import and locally sign the Espressif signing key (required once, before pacman -Syu)
+curl -fsSL https://dl.espressif.com/dl/eim/eim.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 06E9A6C0325E124198C685F18B1F38BDC9383E1D
+
+# 2. Add the EIM pacman repository to /etc/pacman.conf
+sudo tee -a /etc/pacman.conf << 'EOF'
+[eim]
+SigLevel = Required DatabaseOptional TrustAll
+Server = https://dl.espressif.com/dl/eim/pacman/$arch
+EOF
+
+# 3. Update package databases
+sudo pacman -Syu
+
+# 4. Install CLI only
+sudo pacman -S eim-cli
+# Or install GUI (includes CLI)
+sudo pacman -S eim-gui
+```
+
 ## Build
 
-if you already have an alias in your bash :
+Go into your local repo of esp-idf, source the repository:
 ``` bash
-get_idf
+. ./export.sh
 ```
 
 You can now build your project :
@@ -33,8 +54,8 @@ To flash into your device (you can also monitor) :
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-# debug
- Sometime you have to give acces to the serial port :
+# Debug
+ Sometime you have to give access to the serial port :
 ``` bash
 sudo chown $USER:$USER /dev/ttyUSB0
 ```

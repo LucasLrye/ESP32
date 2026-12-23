@@ -33,7 +33,18 @@ void event_handler(void *arg,
       strcpy(wifi_status, "CONNECTING");
       gatt_wifi_notify("CONNECTING");
 
-      esp_wifi_connect();
+      wifi_config_t config = { 0 };
+      esp_wifi_get_config(WIFI_IF_STA, &config);
+
+      if (strlen((char *)config.sta.ssid) > 0)
+      {
+         esp_wifi_connect();
+      }
+      else
+      {
+         ESP_LOGI(TAG_WIFI, "No WiFi credentials configured yet");
+         gatt_wifi_notify("No credentials");
+      }
    }
    else if (event_base == WIFI_EVENT &&
             event_id == WIFI_EVENT_STA_DISCONNECTED)

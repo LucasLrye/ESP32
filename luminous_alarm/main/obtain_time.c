@@ -1,12 +1,14 @@
-#include "obtain_time.h"
 #include <time.h>
 #include <stdlib.h>
 #include <stdbool.h>
 
 #include "esp_netif_sntp.h"
-#include "esp_sntp.h"
 #include "esp_err.h"
 #include "esp_log.h"
+
+
+#include "i2c-lcd.h"
+#include "obtain_time.h"
 
 
 static const char *TAG_TIME = "TIME";
@@ -22,19 +24,19 @@ static bool s_time_valid       = false;
 
 static void time_sync_notification_cb(struct timeval *tv)
 {
-   time_t    now;
-   struct tm timeinfo;
-   char      time_buffer[64];
+   struct LcdTime lcd_time;
 
-   time(&now);
-   localtime_r(&now, &timeinfo);
 
-   strftime(time_buffer, sizeof(time_buffer),
-            "%A %d/%m/%Y %H:%M:%S", &timeinfo);
 
+   lcd_clear();
+
+   get_time(&lcd_time);
+   lcd_send_string(lcd_time.date_buffer);
+   lcd_put_cur(1, 0);
+   lcd_send_string(lcd_time.time_buffer);
+
+   ESP_LOGI(TAG_TIME, "Time synchronized: %s", lcd_time);
    s_time_valid = true;
-
-   ESP_LOGI(TAG_TIME, "Time synchronized: %s", time_buffer);
 }
 
 esp_err_t time_sync_init(void)
@@ -77,4 +79,26 @@ bool time_is_valid(void)
 bool sntp_is_init(void)
 {
    return(s_sntp_initialized);
+}
+
+void get_time(struct LcdTime *lcd_time)
+{
+   time_t    now;
+   struct tm timeinfo;
+
+   time(&now);
+   localtime_r(&now, &timeinfo);
+
+   // LOG
+   char strftime_buf[64];
+   strftime(strftime_buf, sizeof(strftime_buf), "%A %d %B %Y, Week %U, %H:%M:%S", &timeinfo);  // a afficher sur le lcd
+   ESP_LOGI(TAG_TIME, "Current time: %s", strftime_buf);
+
+   // Format the date string
+   strftime(lcd_time->date_buffer, sizeof(lcd_time->date_buffer), "%A %d/%m", &timeinfo);
+   ESP_LOGI(TAG_TIME, "Date buffer: %s", lcd_time->date_buffer);
+
+   // Format the time string
+   strftime(lcd_time->time_buffer, sizeof(lcd_time->time_buffer), "Week %U, %H:%M", &timeinfo);
+   ESP_LOGI(TAG_TIME, "Time buffer: %s", lcd_time->time_buffer);
 }

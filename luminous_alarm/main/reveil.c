@@ -15,6 +15,7 @@
 #include "i2c-lcd.h"
 #include "wifi.h"
 #include "btn_push.h"
+#include "obtain_time.h"
 
 
 
@@ -58,7 +59,6 @@ int display_time_on_monitor(void)
 
    time_t    now;
    struct tm timeinfo;
-   char      strftime_buf[64];
    time(&now);
    localtime_r(&now, &timeinfo);
    int seconde_time = timeinfo.tm_sec;
@@ -72,35 +72,16 @@ int display_time_on_monitor(void)
       ESP_LOGI(TAG, "Init LCD first epoch %i", first_epoch);
       lcd_init();
    }
-   else
-   {
-   }
 
    lcd_clear();
    lcd_put_cur(0, 0);
    // Get the current time avec seconde à 00
-   time(&now);
-   localtime_r(&now, &timeinfo);
-
-   strftime(strftime_buf, sizeof(strftime_buf), "%A %d %B %Y, Week %U, %H:%M:%S", &timeinfo);  // a afficher sur le lcd
-   ESP_LOGI(TAG, "Current time: %s", strftime_buf);
-
-   // Format the date string
-   char date_buffer[64];
-   strftime(date_buffer, sizeof(date_buffer), "%A %d/%m/%y", &timeinfo);
-   ESP_LOGI(TAG, "check buffer %s", date_buffer);
-   lcd_send_string(date_buffer);
-
-   // Format the time string
-   char time_buffer[64];
-   strftime(time_buffer, sizeof(time_buffer), "wk%U   %H:%M", &timeinfo);
+   struct LcdTime lcd_time;
+   get_time(&lcd_time);
+   lcd_send_string(lcd_time.date_buffer);
    lcd_put_cur(1, 0);
-   ESP_LOGI(TAG, "check buffer time %s", time_buffer);
-   lcd_send_string(time_buffer);
+   lcd_send_string(lcd_time.time_buffer);
 
-   //Console Part
-   ESP_LOGI(TAG, "Date: %s", date_buffer);
-   ESP_LOGI(TAG, "Time: %s", time_buffer);
    return(0);
 }
 

@@ -12,3 +12,13 @@ bool time_is_valid(void);
 
 // Check whether sntp has been init
 bool sntp_is_init(void);
+
+
+struct LcdTime
+{
+   char date_buffer[64];
+   char time_buffer[64];
+};
+
+// Get the time
+void get_time(struct LcdTime *lcd_time);

@@ -1,6 +1,7 @@
 /// Bouton Poussoir
 
 #include "btn_push.h"
+#include "obtain_time.h"
 
 // Tag for LOG message
 static const char *TAG_BTN = "BTN_PUSH";
@@ -20,6 +21,8 @@ void bouton_alarme(void)
    int etatBouton_2 = gpio_get_level(BOUTON_PIN_2);
    int etatBouton_3 = gpio_get_level(BOUTON_PIN_3);
    int cpt          = 2;
+
+   struct LcdTime lcd_time;
 
    if (etatBouton_3 == 0)
    {
@@ -43,7 +46,7 @@ void bouton_alarme(void)
       }
       lcd_send_string(alarmset_txt);
       xSemaphoreGive(alarmset_Mutex);
-      vTaskDelay(pdMS_TO_TICKS(1000));   // Attendre un court moment pour éviter les rebonds du bouton
+      vTaskDelay(pdMS_TO_TICKS(1500));   // Attendre pour que le user puisse voir
       // Put the time again to the LCD screen
       if (lcd_clear() == 1)
       {
@@ -51,19 +54,10 @@ void bouton_alarme(void)
       }
       else
       {
-         time_t    now;
-         struct tm timeinfo;
-         time(&now);
-         localtime_r(&now, &timeinfo);
-         // Format the date string
-         char date_buffer[64];
-         strftime(date_buffer, sizeof(date_buffer), "%A %d/%m/%y", &timeinfo);
-         lcd_send_string(date_buffer);
-         // Format the time string
-         char time_buffer[64];
-         strftime(time_buffer, sizeof(time_buffer), "Week %U, %H:%M", &timeinfo);
+         get_time(&lcd_time);
+         lcd_send_string(lcd_time.date_buffer);
          lcd_put_cur(1, 0);
-         lcd_send_string(time_buffer);
+         lcd_send_string(lcd_time.time_buffer);
       }
    }
 
@@ -77,19 +71,11 @@ void bouton_alarme(void)
          lcd_clear();
          vTaskDelay(pdMS_TO_TICKS(1000)); // Attendre un court moment pour éviter les rebonds du bouton
          // Put the time again to the LCD screen
-         time_t    now;
-         struct tm timeinfo;
-         time(&now);
-         localtime_r(&now, &timeinfo);
-         // Format the date string
-         char date_buffer[64];
-         strftime(date_buffer, sizeof(date_buffer), "%A %d/%m/%y", &timeinfo);
-         lcd_send_string(date_buffer);
-         // Format the time string
-         char time_buffer[64];
-         strftime(time_buffer, sizeof(time_buffer), "Week %U, %H:%M", &timeinfo);
+
+         get_time(&lcd_time);
+         lcd_send_string(lcd_time.date_buffer);
          lcd_put_cur(1, 0);
-         lcd_send_string(time_buffer);
+         lcd_send_string(lcd_time.time_buffer);
       }
       ESP_LOGI(TAG_BTN, "LCD is now  %s\n", lcd_off ? "false" : "true");
    }
@@ -99,29 +85,23 @@ void bouton_alarme(void)
    {
       cpt = 0;
       ESP_LOGI(TAG_BTN, "compteur: %d", cpt);
-      //affiche sur LED
+      //affiche sur LED si ON sinon return
       if (lcd_clear() == 1)
       {
          lcd_off = 1;
-         cpt     = 3;
+         return;
       }
-      else
-      {
-         lcd_put_cur(0, 0);
-         lcd_send_string("Alarm set to (h): ");
-         lcd_put_cur(1, 0);
-         char alarme_txt[64];
-         snprintf(alarme_txt, sizeof(alarme_txt), "%dh %dmin", *hours, *minutes);
-         lcd_send_string(alarme_txt);
-         vTaskDelay(pdMS_TO_TICKS(1000));    // Attendre un court moment pour éviter les rebonds du bouton
-      }
+      vTaskDelay(pdMS_TO_TICKS(500));       // Attendre un court moment pour éviter les rebonds du bouton
    }
 
 
+   bool choice = true;
    while (cpt < 2)
    {
+      char alarme_txt[16] = { 0 };
       etatBouton_1 = gpio_get_level(BOUTON_PIN_1);
       etatBouton_2 = gpio_get_level(BOUTON_PIN_2);
+      etatBouton_3 = gpio_get_level(BOUTON_PIN_3);
       if (cpt == 0 && etatBouton_2 == 0)  //augmente heure
       {
          *hours += 1;
@@ -129,32 +109,33 @@ void bouton_alarme(void)
          {
             *hours = 00;
          }
-         char alarme_txt[64];
-         snprintf(alarme_txt, sizeof(alarme_txt), "%dh %dmin", *hours, *minutes);
-         //ESP_LOGI(TAG_BTN, "alarme: %s", alarme_txt); // Log the buffer content
-         //affiche sur LED
-         lcd_put_cur(0, 0);
-         lcd_send_string("Alarm set to (h) : ");
-         lcd_put_cur(1, 0);
-         lcd_send_string(alarme_txt);
+         vTaskDelay(pdMS_TO_TICKS(50));       // Attendre un court moment pour éviter les rebonds du bouton
+      }
+      else if (cpt == 0 && etatBouton_3 == 0) //diminue heure
+      {
+         *hours -= 1;
+         if (*hours < 0)
+         {
+            *hours = 24;
+         }
          vTaskDelay(pdMS_TO_TICKS(50));       // Attendre un court moment pour éviter les rebonds du bouton
       }
       else if (cpt == 1 && etatBouton_2 == 0) //augmente minutes
       {
          *minutes += 1;
-         if (*minutes > 60)
+         if (*minutes >= 60)
          {
             *minutes = 00;     //ne met pas vraiment 00 mais 0
          }
-         char alarme_txt[64];
-         snprintf(alarme_txt, sizeof(alarme_txt), "%dh %dmin", *hours, *minutes);
-         //ESP_LOGI(TAG_BTN, "alarme: %s", alarme_txt);
-         //affiche sur LED
-         lcd_clear();
-         lcd_put_cur(0, 0);
-         lcd_send_string("Alarm set to (m): ");
-         lcd_put_cur(1, 0);
-         lcd_send_string(alarme_txt);
+         vTaskDelay(pdMS_TO_TICKS(50));
+      }
+      else if (cpt == 1 && etatBouton_3 == 0) // diminue minutes
+      {
+         *minutes -= 1;
+         if (*minutes < 00)
+         {
+            *minutes = 59;
+         }
          vTaskDelay(pdMS_TO_TICKS(50));
       }
       if (etatBouton_1 == 0)   //change
@@ -162,40 +143,54 @@ void bouton_alarme(void)
          cpt += 1;
          ESP_LOGI(TAG_BTN, "compteur: %d", cpt);
 
-         if (cpt == 1)
+         if (cpt == 2)
          {
-            char alarme_txt[64];
-            snprintf(alarme_txt, sizeof(alarme_txt), "%dh %dmin", *hours, *minutes);
-            //affiche sur LED
             lcd_clear();
-            lcd_put_cur(0, 0);
-            lcd_send_string("Alarm set to (m): ");
+
+            get_time(&lcd_time);
+            lcd_send_string(lcd_time.date_buffer);
             lcd_put_cur(1, 0);
-            lcd_send_string(alarme_txt);
+            lcd_send_string(lcd_time.time_buffer);
+            vTaskDelay(pdMS_TO_TICKS(500));
+            return;
          }
-         else if (cpt == 2)
-         {
-            ESP_LOGI(TAG_BTN, "alarm is set to %dh %dmin", *hours, *minutes);
-            lcd_clear();
-            time_t    now;
-            struct tm timeinfo;
-            time(&now);
-            localtime_r(&now, &timeinfo);
-
-            // Format the date string
-            char date_buffer[64];
-            strftime(date_buffer, sizeof(date_buffer), "%A %d/%m/%y", &timeinfo);
-            lcd_send_string(date_buffer);
-
-            // Format the time string
-            char time_buffer[64];
-            strftime(time_buffer, sizeof(time_buffer), "Week %U, %H:%M", &timeinfo);
-            lcd_put_cur(1, 0);
-            lcd_send_string(time_buffer);
-         }
-
-         vTaskDelay(pdMS_TO_TICKS(50));
       }
+      //affiche sur LED
+      if (cpt == 0)
+      {
+         lcd_put_cur(0, 0);
+         lcd_send_string("Alarm set to (h) : ");
+         lcd_put_cur(1, 0);
+         if (choice)
+         {
+            snprintf(alarme_txt, sizeof(alarme_txt), "%5dh : %2dmin ", *hours, *minutes);
+            choice = false;
+         }
+         else
+         {
+            snprintf(alarme_txt, sizeof(alarme_txt), "     h : %2dmin ", *minutes);
+            choice = true;
+         }
+         lcd_send_string(alarme_txt);
+      }
+      else
+      {
+         lcd_put_cur(0, 0);
+         lcd_send_string("Alarm set to (m) : ");
+         lcd_put_cur(1, 0);
+         if (choice)
+         {
+            snprintf(alarme_txt, sizeof(alarme_txt), "%5dh : %2dmin ", *hours, *minutes);
+            choice = false;
+         }
+         else
+         {
+            snprintf(alarme_txt, sizeof(alarme_txt), "%5dh :   min ", *hours);
+            choice = true;
+         }
+         lcd_send_string(alarme_txt);
+      }
+
       vTaskDelay(pdMS_TO_TICKS(500));
    }
 }

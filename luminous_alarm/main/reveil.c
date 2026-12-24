@@ -175,6 +175,8 @@ void init_gpio()
    gpio_config(&bouton_config_3);
 }
 
+// It use malloc just for fun.
+// static variable would be better.
 void initialize_time_variables(void)
 {
    // Allocate memory for hours and minutes
@@ -199,6 +201,8 @@ void update_time(int new_hours, int new_minutes)
    *minutes = new_minutes;
 }
 
+// Useless in my case, since ESP32 reclaim memory on restart or power off..
+// And the variable live for the entire programm life.
 void cleanup_time_variables(void)
 {
    // Free allocated memory
@@ -366,7 +370,7 @@ void app_main(void)
    alarmset_Mutex = xSemaphoreCreateMutex();
 
    // Delay of 5s for test because i got first epoch and nothing is displaying might be too fast
-   vTaskDelay(5000 / portTICK_PERIOD_MS);
+   vTaskDelay(500 / portTICK_PERIOD_MS);
 
 
    //Tache BTN

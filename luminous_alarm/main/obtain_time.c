@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <time.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -35,7 +36,7 @@ static void time_sync_notification_cb(struct timeval *tv)
    lcd_put_cur(1, 0);
    lcd_send_string(lcd_time.time_buffer);
 
-   ESP_LOGI(TAG_TIME, "Time synchronized: %s", lcd_time);
+   ESP_LOGI(TAG_TIME, "Time synchronized: %s and %s", lcd_time.date_buffer, lcd_time.time_buffer);
    s_time_valid = true;
 }
 
@@ -94,11 +95,33 @@ void get_time(struct LcdTime *lcd_time)
    strftime(strftime_buf, sizeof(strftime_buf), "%A %d %B %Y, Week %U, %H:%M:%S", &timeinfo);  // a afficher sur le lcd
    ESP_LOGI(TAG_TIME, "Current time: %s", strftime_buf);
 
+
    // Format the date string
    strftime(lcd_time->date_buffer, sizeof(lcd_time->date_buffer), "%A %d/%m", &timeinfo);
+   size_t date_len = strlen(lcd_time->date_buffer);
+   size_t leftover = 0;
+   if (date_len < 16)
+   {
+      leftover = (16 - date_len) / 2;
+      memmove(lcd_time->date_buffer + leftover, lcd_time->date_buffer, strlen(lcd_time->date_buffer) + leftover);
+      for (size_t i = 0; i < leftover; i++)
+      {
+         lcd_time->date_buffer[i] = ' ';
+      }
+   }
    ESP_LOGI(TAG_TIME, "Date buffer: %s", lcd_time->date_buffer);
 
    // Format the time string
    strftime(lcd_time->time_buffer, sizeof(lcd_time->time_buffer), "Week %U, %H:%M", &timeinfo);
+   size_t time_len = strlen(lcd_time->time_buffer);
+   if (time_len < 16)
+   {
+      leftover = (16 - time_len) / 2;
+      memmove(lcd_time->time_buffer + leftover, lcd_time->time_buffer, strlen(lcd_time->time_buffer) + leftover);
+      for (size_t i = 0; i < leftover; i++)
+      {
+         lcd_time->time_buffer[i] = ' ';
+      }
+   }
    ESP_LOGI(TAG_TIME, "Time buffer: %s", lcd_time->time_buffer);
 }

@@ -16,8 +16,8 @@ bool sntp_is_init(void);
 
 struct LcdTime
 {
-   char date_buffer[64];
-   char time_buffer[64];
+   char date_buffer[16];
+   char time_buffer[16];
 };
 
 // Get the time

@@ -9,6 +9,7 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <freertos/semphr.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 #include "bleprph.h"
@@ -16,6 +17,7 @@
 #include "wifi.h"
 #include "btn_push.h"
 #include "obtain_time.h"
+#include "buzzer.h"
 
 
 
@@ -24,11 +26,7 @@ static const char *TAG = "REVEIL";
 // Hour and minutes of the alarm --> good way is to use a struct but flemme
 int *hours;
 int *minutes;
-// Alarm set or NOT, use semaphore there because it is use at different place to know if we have the alarm or not
-bool alarm_set = false;
-SemaphoreHandle_t alarmset_Mutex;
-#define LED_TIME_BEFORE_ALARM    10
-#define LED_TIME_AFTER_ALARM     5
+#define LED_TIME_BEFORE_AFTER_ALARM    5
 /// To know if the LCD is on or off
 bool lcd_off     = false;
 bool first_epoch = true;
@@ -269,61 +267,59 @@ void set_led_brightness(uint8_t brightness)
 void led_fade_task(void *pvParameters)
 {
    uint8_t brightness     = 0;
-   int8_t  fade_direction = 1;  // 1 pour augmenter la luminosité, -1 pour diminuer
+   int8_t  fade_direction = 1;   // 1 pour augmenter la luminosité, -1 pour diminuer
 
    while (1)
    {
-      // If alarm is set to true
-      xSemaphoreTake(alarmset_Mutex, portMAX_DELAY);
-      if (alarm_set)
-      {
-         // on connait l'heure et la minute et la seconde, on veut lorsque on arrive à l'Heure aatendu brighness = 255
-         //on prend l'Heure moins 255/60=4.25;4minutes et on augmente de +1 toutes les secondes
-         time_t    now;
-         struct tm timeinfo;
-         time(&now);
-         localtime_r(&now, &timeinfo);
-
-         int seconde_time = timeinfo.tm_sec;
-         int minute_time  = timeinfo.tm_min;
-         int hour_time    = timeinfo.tm_hour;
-
-         // Convertir l'heure attendue en secondes pour faciliter la comparaison
-         int expected_time_in_seconds_before = (*hours * 3600) + ((*minutes - LED_TIME_BEFORE_ALARM) * 60);
-         int expected_time_in_seconds_after  = (*hours * 3600) + ((*minutes + LED_TIME_AFTER_ALARM) * 60);
-         int actual_time_in_sec = (hour_time * 3600 + minute_time * 60 + seconde_time);
-
-         // Vérifier si l'heure actuelle est dans la plage souhaitée
-         if (actual_time_in_sec >= expected_time_in_seconds_before && actual_time_in_sec <= expected_time_in_seconds_after)
-         {
-            // Augmenter ou diminuer la luminosité
-            set_led_brightness(brightness);
-            brightness += fade_direction;
-            // Changer la direction si la luminosité atteint ses limites
-            if (brightness == 255 || brightness == 0)
-            {
-               fade_direction = -fade_direction;
-            }
-         }
-         else
-         {
-            if (brightness != 0)
-            {
-               brightness = 0;
-               set_led_brightness(brightness);
-            }
-         }
-      }
-      else     // alarm set to deactivated
+      vTaskDelay(1000 / portTICK_PERIOD_MS); // Delay of 1s
+      // Alarm switch
+      if (type_of_alarm == ALARM_DISABLE)
       {
          if (brightness != 0)
          {
-            brightness = 0;
-            set_led_brightness(brightness);
+            set_led_brightness(0);
+         }
+         continue;
+      }
+      // on connait l'heure et la minute et la seconde, on veut lorsque on arrive à l'Heure atendu brighness = 255
+      //on prend l'Heure moins 255/60=4.25;4minutes et on augmente de +1 toutes les secondes
+      time_t    now;
+      struct tm timeinfo;
+      time(&now);
+      localtime_r(&now, &timeinfo);
+
+      int seconde_time = timeinfo.tm_sec;
+      int minute_time  = timeinfo.tm_min;
+      int hour_time    = timeinfo.tm_hour;
+
+      // Convertir l'heure attendue en secondes pour faciliter la comparaison
+      int expected_time_in_seconds_before = (*hours * 3600) + ((*minutes - LED_TIME_BEFORE_AFTER_ALARM) * 60);
+      int expected_time_in_seconds_after  = (*hours * 3600) + ((*minutes + LED_TIME_BEFORE_AFTER_ALARM) * 60);
+      int expected_time_exact             = (*hours * 3600) + (*minutes * 60);
+      int actual_time_in_sec = (hour_time * 3600 + minute_time * 60 + seconde_time);
+
+      // Vérifier si l'heure actuelle est dans la plage souhaitée
+      if (actual_time_in_sec >= expected_time_in_seconds_before && actual_time_in_sec <= expected_time_in_seconds_after)
+      {
+         // Set the alarm if it's the same time as the alarm
+         if (type_of_alarm == ALARM_ENABLE && actual_time_in_sec == expected_time_exact)
+         {
+            xTaskCreate(music_play_task, "music_play_task", 4096, NULL, 4, NULL);
+         }
+         // Augmenter ou diminuer la luminosité
+         set_led_brightness(brightness);
+         // Due to task delay being 1s
+         brightness += fade_direction * LED_TIME_BEFORE_AFTER_ALARM / 4.25;
+         // Changer la direction si la luminosité atteint ses limites
+         if (brightness == 255 || brightness == 0)
+         {
+            fade_direction = -fade_direction;
          }
       }
-      xSemaphoreGive(alarmset_Mutex);
-      vTaskDelay(10000 / portTICK_PERIOD_MS);   // Delay of 10s
+      else
+      {
+         set_led_brightness(0);
+      }
    }
 }
 
@@ -354,6 +350,9 @@ void app_main(void)
    // Configuration des boutons
    init_gpio();
 
+   // buzzer
+   init_buzzer();
+
    //initialise LCD
    ESP_LOGI(TAG, "initialized time variable");
    initialize_time_variables();
@@ -367,11 +366,8 @@ void app_main(void)
    ESP_LOGI(TAG, "LCD is %i", lcd_off);
 
 
-   alarmset_Mutex = xSemaphoreCreateMutex();
-
-   // Delay of 5s for test because i got first epoch and nothing is displaying might be too fast
+   // Delay for test because i got first epoch and nothing is displaying might be too fast
    vTaskDelay(500 / portTICK_PERIOD_MS);
-
 
    //Tache BTN
    xTaskCreate(bouton_task, "alarme setting", 4096, NULL, 2, NULL);
@@ -383,14 +379,12 @@ void app_main(void)
    xTaskCreate(led_fade_task, "ledc_fade_task", 4096, NULL, 4, NULL);
 
 
-
    //////////////////////////////////////////////////////
 
    /*
     * Make some lib to have separated fct because the reveil.c is kinda big
     *
     * Get the T° ??
-    * ajouter systme de son
     * ajouter d'autre LED avec leurs resistance pour plus de lumière
     *
     * cleanup_time_variables();

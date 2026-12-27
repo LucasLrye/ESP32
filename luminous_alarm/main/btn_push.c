@@ -2,17 +2,43 @@
 
 #include "btn_push.h"
 #include "obtain_time.h"
+#include "i2c-lcd.h"
+
+#include <buzzer.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include "esp_log.h"
+#include "driver/i2c.h"
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/event_groups.h"
+#include "esp_system.h"
+#include "esp_event.h"
+#include "nvs_flash.h"
+#include "lwip/err.h"
+#include "lwip/sys.h"
+#include "lwip/dns.h"
+#include "time.h"
+#include "lwip/apps/sntp.h"
+#include <freertos/semphr.h>
+#include <driver/gpio.h>
+#include <driver/ledc.h>
+#include <freertos/semphr.h>
+#include <stdbool.h>
 
 // Tag for LOG message
 static const char *TAG_BTN = "BTN_PUSH";
 
-extern bool alarm_set;
-extern SemaphoreHandle_t alarmset_Mutex;
 extern bool lcd_off;
 
 // alarm hours
 extern int *hours;
 extern int *minutes;
+
+// alarm type
+alarm_type type_of_alarm = ALARM_ENABLE;
+
 
 // Button of the alarm
 void bouton_alarme(void)
@@ -26,26 +52,39 @@ void bouton_alarme(void)
 
    if (etatBouton_3 == 0)
    {
-      // Prendre le mutex avant de modifier la variable
-      xSemaphoreTake(alarmset_Mutex, portMAX_DELAY);
-      alarm_set = !alarm_set;
-      ESP_LOGI(TAG_BTN, "Alarme is now set to  %s\n", alarm_set ? "true" : "false");
+      // disable song
+      bool acknowledge_expected = false;
+      if (atomic_compare_exchange_strong(&acknowledge, &acknowledge_expected, true))
+      {
+         vTaskDelay(pdMS_TO_TICKS(1000)); // Attendre un court moment pour éviter les rebonds du bouton
+         return;
+      }
+
+      char alarmset_txt[64];
+      switch (type_of_alarm)
+      {
+      case ALARM_DISABLE:
+         type_of_alarm = ALARM_TYPE_LUMINOUS;
+         snprintf(alarmset_txt, sizeof(alarmset_txt), "LUMINOUS ONLY");
+         break;
+
+      case ALARM_TYPE_LUMINOUS:
+         type_of_alarm = ALARM_ENABLE;
+         snprintf(alarmset_txt, sizeof(alarmset_txt), "ENABLE");
+         break;
+
+      case ALARM_ENABLE:
+         type_of_alarm = ALARM_DISABLE;
+         snprintf(alarmset_txt, sizeof(alarmset_txt), "DISABLE");
+         break;
+      }
+      ESP_LOGI(TAG_BTN, "Alarme is now set to  %s\n", type_of_alarm);
       //affiche sur LED
       lcd_clear();
       lcd_put_cur(0, 0);
       lcd_send_string("Alarm clock is : ");
       lcd_put_cur(1, 0);
-      char alarmset_txt[64];
-      if (alarm_set)
-      {
-         snprintf(alarmset_txt, sizeof(alarmset_txt), "ACTIVATED");
-      }
-      else
-      {
-         snprintf(alarmset_txt, sizeof(alarmset_txt), "NOT ACTIVATED");
-      }
       lcd_send_string(alarmset_txt);
-      xSemaphoreGive(alarmset_Mutex);
       vTaskDelay(pdMS_TO_TICKS(1500));   // Attendre pour que le user puisse voir
       // Put the time again to the LCD screen
       if (lcd_clear() == 1)

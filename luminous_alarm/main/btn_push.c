@@ -3,6 +3,8 @@
 #include "btn_push.h"
 #include "obtain_time.h"
 #include "i2c-lcd.h"
+#include "alarm.h"
+#include "ledc.h"
 
 #include <buzzer.h>
 #include <stdatomic.h>
@@ -32,13 +34,11 @@ static const char *TAG_BTN = "BTN_PUSH";
 
 extern bool lcd_off;
 
-// alarm hours
-extern int *hours;
-extern int *minutes;
-
 // alarm type
-alarm_type type_of_alarm = ALARM_ENABLE;
+alarm_type type_of_alarm = ALARM_DISABLE;
 
+//Tache LED
+TaskHandle_t alarmHandle = NULL;
 
 // Button of the alarm
 void bouton_alarme(void)
@@ -64,8 +64,10 @@ void bouton_alarme(void)
       switch (type_of_alarm)
       {
       case ALARM_DISABLE:
+         xTaskCreate(alarm_task, "ledc_fade_task", 4096, NULL, 4, &alarmHandle);
          type_of_alarm = ALARM_TYPE_LUMINOUS;
          snprintf(alarmset_txt, sizeof(alarmset_txt), "LUMINOUS ONLY");
+         ESP_LOGI(TAG_BTN, "Enable alarm task\n");
          break;
 
       case ALARM_TYPE_LUMINOUS:
@@ -75,10 +77,18 @@ void bouton_alarme(void)
 
       case ALARM_ENABLE:
          type_of_alarm = ALARM_DISABLE;
+         if (alarmHandle != NULL)
+         {
+            set_led_brightness(0);
+            atomic_store(&acknowledge, true);
+            vTaskDelete(alarmHandle);
+            alarmHandle = NULL;
+            ESP_LOGI(TAG_BTN, "Delete alarm task\n");
+         }
          snprintf(alarmset_txt, sizeof(alarmset_txt), "DISABLE");
          break;
       }
-      ESP_LOGI(TAG_BTN, "Alarme is now set to  %s\n", type_of_alarm);
+      ESP_LOGI(TAG_BTN, "Alarme is now set to  %s\n", alarmset_txt);
       //affiche sur LED
       lcd_clear();
       lcd_put_cur(0, 0);
